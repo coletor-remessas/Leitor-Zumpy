@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#17191B" />
+<title>Coletor de Remessas</title>
+<style>
+  :root{
+    --paper:#F7F4EC;
+    --ink:#17191B;
+    --ink-soft:#5B5850;
+    --line:#DDD5C2;
+    --kraft:#C39A5C;
+    --accent:#B8391A;
+    --ok:#2E7D4F;
+    --dup:#8A5A00;
+    --dup-bg:rgba(166,118,29,.14);
+    --danger:#B3261E;
+    --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --font-mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--font-sans);
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{
+    max-width:480px;
+    margin:0 auto;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    background:var(--paper);
+  }
+
+  /* Topbar */
+  .topbar{background:var(--ink);color:var(--paper);}
+  .topbar__stripe{
+    height:9px;
+    opacity:.55;
+    background-image:repeating-linear-gradient(90deg,
+      var(--paper) 0 2px, transparent 2px 6px,
+      var(--paper) 6px 7px, transparent 7px 13px,
+      var(--paper) 13px 17px, transparent 17px 22px,
+      var(--paper) 22px 25px, transparent 25px 30px);
+  }
+  .topbar__content{padding:18px 16px 20px;}
+  .eyebrow{
+    margin:0;
+    font-family:var(--font-mono);
+    font-size:.68rem;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    color:var(--kraft);
+    font-weight:700;
+  }
+  .topbar h1{
+    margin:6px 0 0;
+    font-size:1.5rem;
+    line-height:1.2;
+    font-weight:800;
+    letter-spacing:-.01em;
+  }
+
+  main{flex:1;padding:16px;display:flex;flex-direction:column;gap:22px;}
+
+  /* Scanner card */
+  .scanner-card{
+    background:#fff;
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:14px;
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    box-shadow:0 1px 2px rgba(0,0,0,.04);
+  }
+  .viewfinder{
+    position:relative;
+    width:100%;
+    aspect-ratio:4/5;
+    background:var(--ink);
+    border-radius:10px;
+    overflow:hidden;
+  }
+  #video{width:100%;height:100%;object-fit:cover;display:block;}
+  .viewfinder__idle{
+    position:absolute;inset:0;z-index:3;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    color:var(--paper);opacity:.85;text-align:center;padding:0 20px;
+  }
+  .viewfinder__idle svg{color:var(--kraft);}
+  .viewfinder__idle p{margin:0;font-size:.85rem;max-width:220px;}
+  .reticle{position:absolute;inset:12% 10%;z-index:2;opacity:0;transition:opacity .2s;}
+  .viewfinder.is-active .reticle{opacity:1;}
+  .corner{position:absolute;width:26px;height:26px;border-color:var(--accent);}
+  .corner.tl{top:0;left:0;border-top:3px solid;border-left:3px solid;border-radius:4px 0 0 0;}
+  .corner.tr{top:0;right:0;border-top:3px solid;border-right:3px solid;border-radius:0 4px 0 0;}
+  .corner.bl{bottom:0;left:0;border-bottom:3px solid;border-left:3px solid;border-radius:0 0 0 4px;}
+  .corner.br{bottom:0;right:0;border-bottom:3px solid;border-right:3px solid;border-radius:0 0 4px 0;}
+  .scanline{position:absolute;left:2%;right:2%;top:6%;height:2px;background:var(--accent);box-shadow:0 0 8px var(--accent);}
+  .flash{position:absolute;inset:0;z-index:4;opacity:0;pointer-events:none;}
+  .flash--ok{background:var(--ok);}
+  .flash--dup{background:var(--dup);}
+  .flash--hit{animation:flashPulse .42s ease-out forwards;}
+
+  .status{margin:0;min-height:18px;font-size:.82rem;color:var(--ink-soft);}
+  .status[data-tone="error"]{color:var(--danger);}
+  .status[data-tone="warn"]{color:var(--dup);}
+  .status[data-tone="active"]{color:var(--ok);}
+
+  /* Buttons */
+  .btn{
+    appearance:none;border:none;border-radius:9px;font-family:inherit;font-weight:700;
+    font-size:.95rem;min-height:48px;padding:0 18px;display:inline-flex;align-items:center;
+    justify-content:center;gap:8px;cursor:pointer;transition:transform .08s ease, opacity .15s ease;
+  }
+  .btn:active{transform:scale(.97);}
+  .btn:disabled{opacity:.4;cursor:not-allowed;transform:none;}
+  .btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px;}
+  .btn--primary{background:var(--ink);color:var(--paper);}
+  .btn--ghost{background:transparent;border:1px solid var(--line);color:var(--ink);}
+  .btn--secondary{background:var(--paper);border:1px solid var(--ink);color:var(--ink);}
+  .btn--text{background:none;color:var(--ink-soft);font-weight:600;font-size:.82rem;min-height:auto;padding:6px 4px;text-decoration:underline;}
+  .btn--accent{background:var(--accent);color:#fff;font-size:1rem;}
+  .btn--block{width:100%;}
+  .scan-actions{display:flex;gap:10px;}
+  .scan-actions .btn{flex:1;}
+
+  /* Manual entry */
+  .manual-entry summary{cursor:pointer;font-size:.85rem;color:var(--ink-soft);font-weight:600;list-style:none;}
+  .manual-entry summary::-webkit-details-marker{display:none;}
+  .manual-entry summary::before{content:"+ ";color:var(--accent);font-weight:800;}
+  .manual-entry[open] summary::before{content:"– ";}
+  .manual-entry form{display:flex;gap:8px;margin-top:10px;}
+  .manual-entry input{
+    flex:1;min-width:0;padding:0 12px;height:44px;border:1px solid var(--line);border-radius:8px;
+    font-family:var(--font-mono);font-size:1rem;color:var(--ink);background:var(--paper);
+  }
+  .manual-entry input:focus-visible{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--accent);}
+
+  /* Manifest / list */
+  .manifest__head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;}
+  .manifest__count{margin:2px 0 0;font-family:var(--font-mono);font-weight:800;font-size:1.05rem;}
+  .manifest__list{list-style:none;margin:12px 0 0;padding:0;border-top:1px dashed var(--line);}
+  .row{display:flex;align-items:center;gap:12px;padding:11px 2px;border-bottom:1px dashed var(--line);}
+  .row__seq{font-family:var(--font-mono);font-size:.75rem;color:var(--ink-soft);width:20px;flex-shrink:0;}
+  .row__main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+  .row__code{font-family:var(--font-mono);font-weight:700;font-size:1.02rem;letter-spacing:.01em;word-break:break-all;}
+  .row__meta{font-size:.72rem;color:var(--ink-soft);}
+  .tag{display:inline-block;background:var(--dup-bg);color:var(--dup);border-radius:4px;padding:1px 6px;font-weight:700;font-size:.68rem;text-transform:uppercase;letter-spacing:.04em;}
+  .row.is-dup{background:rgba(166,118,29,.05);}
+  .row__del{flex-shrink:0;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink-soft);font-size:.9rem;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;}
+  .row__del:hover{border-color:var(--danger);color:var(--danger);}
+  .row__del:focus-visible{outline:3px solid var(--accent);outline-offset:2px;}
+  .empty{padding:34px 12px;text-align:center;color:var(--ink-soft);font-size:.85rem;line-height:1.6;border-bottom:none;}
+
+  .footer{
+    position:sticky;bottom:0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+    background:var(--paper);border-top:1px solid var(--line);
+  }
+
+  @keyframes flashPulse{from{opacity:.5;}to{opacity:0;}}
+  @keyframes scanline{0%{top:6%;}50%{top:90%;}100%{top:6%;}}
+  @keyframes popIn{from{opacity:0;transform:translateY(-6px);}to{opacity:1;transform:translateY(0);}}
+  @media (prefers-reduced-motion:no-preference){
+    .viewfinder.is-active .scanline{animation:scanline 2.4s ease-in-out infinite;}
+    .manifest__list li:first-child{animation:popIn .25s ease-out;}
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar__stripe" aria-hidden="true"></div>
+      <div class="topbar__content">
+        <p class="eyebrow">COLETOR · CÓDIGOS DE REMESSA</p>
+        <h1>Escaneie as etiquetas</h1>
+      </div>
+    </header>
+
+    <main>
+      <section class="scanner-card">
+        <div class="viewfinder" id="viewfinder">
+          <video id="video" playsinline autoplay muted></video>
+
+          <div class="reticle" aria-hidden="true">
+            <span class="corner tl"></span><span class="corner tr"></span>
+            <span class="corner bl"></span><span class="corner br"></span>
+            <div class="scanline"></div>
+          </div>
+
+          <div class="viewfinder__idle" id="viewfinderIdle">
+            <svg viewBox="0 0 64 40" width="52" height="33" aria-hidden="true">
+              <rect x="2" y="4" width="3" height="32" fill="currentColor"/>
+              <rect x="8" y="4" width="1.5" height="32" fill="currentColor"/>
+              <rect x="12" y="4" width="4" height="32" fill="currentColor"/>
+              <rect x="19" y="4" width="1.5" height="32" fill="currentColor"/>
+              <rect x="23" y="4" width="2" height="32" fill="currentColor"/>
+              <rect x="28" y="4" width="4" height="32" fill="currentColor"/>
+              <rect x="35" y="4" width="1.5" height="32" fill="currentColor"/>
+              <rect x="39" y="4" width="3" height="32" fill="currentColor"/>
+              <rect x="45" y="4" width="1.5" height="32" fill="currentColor"/>
+              <rect x="49" y="4" width="2" height="32" fill="currentColor"/>
+              <rect x="54" y="4" width="4" height="32" fill="currentColor"/>
+              <rect x="60" y="4" width="1.5" height="32" fill="currentColor"/>
+            </svg>
+            <p>Toque em "Iniciar leitura" para escanear o código da etiqueta</p>
+          </div>
+
+          <div class="flash" id="flash"></div>
+        </div>
+
+        <p class="status" id="statusMsg" role="status" aria-live="polite"></p>
+
+        <div class="scan-actions">
+          <button type="button" class="btn btn--primary" id="btnStart">Iniciar leitura</button>
+          <button type="button" class="btn btn--ghost" id="btnStop" hidden>Parar câmera</button>
+        </div>
+
+        <details class="manual-entry">
+          <summary>Digitar código manualmente</summary>
+          <form id="manualForm">
+            <input type="text" id="manualInput" placeholder="Ex: 0002571478300018" autocomplete="off" />
+            <button type="submit" class="btn btn--secondary">Adicionar</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="manifest">
+        <div class="manifest__head">
+          <div>
+            <p class="eyebrow">MANIFESTO DA COLETA</p>
+            <p class="manifest__count"><span id="countNum">0</span> código(s) coletado(s)</p>
+          </div>
+          <button type="button" class="btn btn--text" id="btnClear" hidden>Limpar tudo</button>
+        </div>
+
+        <ul class="manifest__list" id="list"></ul>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <button type="button" class="btn btn--accent btn--block" id="btnExport" disabled>Finalizar e gerar CSV</button>
+    </footer>
+  </div>
+
+<script>
+(function(){
+  "use strict";
+
+  var state = {
+    items: [],
+    scanning: false,
+    detector: null,
+    stream: null,
+    lastCode: null,
+    lastTime: 0,
+    scanTimer: null
+  };
+
+  var els = {
+    video: document.getElementById('video'),
+    viewfinder: document.getElementById('viewfinder'),
+    idle: document.getElementById('viewfinderIdle'),
+    flash: document.getElementById('flash'),
+    status: document.getElementById('statusMsg'),
+    btnStart: document.getElementById('btnStart'),
+    btnStop: document.getElementById('btnStop'),
+    manualForm: document.getElementById('manualForm'),
+    manualInput: document.getElementById('manualInput'),
+    list: document.getElementById('list'),
+    countNum: document.getElementById('countNum'),
+    btnClear: document.getElementById('btnClear'),
+    btnExport: document.getElementById('btnExport')
+  };
+
+  var FORMAT_WISHLIST = ['code_128','code_39','code_93','codabar','ean_13','ean_8','upc_a','upc_e','itf','qr_code','data_matrix','pdf417','aztec'];
+
+  function setStatus(msg, tone){
+    els.status.textContent = msg;
+    els.status.dataset.tone = tone || 'neutral';
+  }
+
+  function vibrate(pattern){
+    if (navigator.vibrate) { try { navigator.vibrate(pattern); } catch(e){} }
+  }
+
+  function pad(n){ return String(n).padStart(2,'0'); }
+
+  function formatTime(d){
+    return d.toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  }
+
+  function uid(){
+    return 'i' + Math.random().toString(36).slice(2,10) + Date.now().toString(36);
+  }
+
+  function escapeHTML(str){
+    return String(str).replace(/[&<>"']/g, function(c){
+      return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+    });
+  }
+
+  async function ensureDetector(){
+    if (!('BarcodeDetector' in window)) return null;
+    if (state.detector) return state.detector;
+    var formats = FORMAT_WISHLIST;
+    try {
+      var avail = await BarcodeDetector.getSupportedFormats();
+      var filtered = FORMAT_WISHLIST.filter(function(f){ return avail.indexOf(f) !== -1; });
+      if (filtered.length) formats = filtered;
+      else if (avail.length) formats = avail;
+    } catch(e) { /* keep wishlist */ }
+    try {
+      state.detector = new BarcodeDetector({ formats: formats });
+    } catch(e){
+      try { state.detector = new BarcodeDetector(); } catch(e2){ state.detector = null; }
+    }
+    return state.detector;
+  }
+
+  async function startScanning(){
+    if (!window.isSecureContext) {
+      setStatus('A câmera só funciona em conexão segura (HTTPS). Abra este app aqui pelo Claude ou hospede o arquivo em um endereço HTTPS.', 'error');
+      return;
+    }
+    var detector = await ensureDetector();
+    if (!detector) {
+      setStatus('Este navegador não tem leitura automática de código. Use "Digitar código manualmente" abaixo, ou tente pelo Google Chrome no Android.', 'error');
+      return;
+    }
+    try {
+      state.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+    } catch(e){
+      setStatus('Não foi possível acessar a câmera. Verifique se você permitiu o acesso nas configurações do navegador.', 'error');
+      return;
+    }
+    els.video.muted = true;
+    els.video.srcObject = state.stream;
+    try { await els.video.play(); } catch(e){}
+    state.scanning = true;
+    els.viewfinder.classList.add('is-active');
+    els.idle.hidden = true;
+    els.btnStart.hidden = true;
+    els.btnStop.hidden = false;
+    setStatus('Câmera ativa — aponte para o código de barras da etiqueta.', 'active');
+    scanLoop();
+  }
+
+  function stopScanning(opts){
+    var silent = opts && opts.silent;
+    state.scanning = false;
+    if (state.scanTimer) { clearTimeout(state.scanTimer); state.scanTimer = null; }
+    if (state.stream) {
+      state.stream.getTracks().forEach(function(t){ t.stop(); });
+      state.stream = null;
+    }
+    els.video.srcObject = null;
+    els.viewfinder.classList.remove('is-active');
+    els.idle.hidden = false;
+    els.btnStart.hidden = false;
+    els.btnStop.hidden = true;
+    if (!silent) setStatus('Câmera parada.', 'neutral');
+  }
+
+  async function scanLoop(){
+    if (!state.scanning) return;
+    var codes = [];
+    try {
+      codes = await state.detector.detect(els.video);
+    } catch(e) { /* ignora erro pontual de leitura de frame */ }
+    if (!state.scanning) return;
+    if (codes && codes.length) {
+      handleDetected(codes[0].rawValue);
+    }
+    if (state.scanning) {
+      state.scanTimer = setTimeout(scanLoop, 350);
+    }
+  }
+
+  function handleDetected(rawValue){
+    var code = (rawValue || '').trim();
+    if (!code) return;
+    var now = Date.now();
+    if (code === state.lastCode && (now - state.lastTime) < 2500) {
+      return; // mesmo código no mesmo posicionamento de câmera, ignora repetição
+    }
+    state.lastCode = code;
+    state.lastTime = now;
+    addItem(code, 'camera');
+  }
+
+  function addItem(code, source){
+    var duplicate = state.items.some(function(i){ return i.code === code; });
+    var item = { id: uid(), code: code, time: new Date(), duplicate: duplicate, source: source };
+    state.items.unshift(item);
+    renderList();
+    flash(duplicate ? 'dup' : 'ok');
+    vibrate(duplicate ? [70,60,70] : 90);
+    setStatus(duplicate ? ('Código ' + code + ' já estava na lista — marcado como duplicado.') : ('Código ' + code + ' adicionado.'), duplicate ? 'warn' : 'active');
+  }
+
+  function removeItem(id){
+    state.items = state.items.filter(function(i){ return i.id !== id; });
+    renderList();
+  }
+
+  function flash(kind){
+    els.flash.className = 'flash flash--' + kind + ' flash--hit';
+    setTimeout(function(){ els.flash.className = 'flash'; }, 430);
+  }
+
+  function renderList(){
+    els.countNum.textContent = state.items.length;
+    els.btnClear.hidden = state.items.length === 0;
+    els.btnExport.disabled = state.items.length === 0;
+
+    if (!state.items.length) {
+      els.list.innerHTML = '<li class="empty">Nenhum código coletado ainda.<br>Aponte a câmera para o código de barras da etiqueta ou digite manualmente.</li>';
+      return;
+    }
+
+    var total = state.items.length;
+    els.list.innerHTML = state.items.map(function(item, idx){
+      var seq = pad(total - idx);
+      var metaBits = [formatTime(item.time)];
+      if (item.duplicate) metaBits.push('<span class="tag">duplicado</span>');
+      if (item.source === 'manual') metaBits.push('manual');
+      return '' +
+        '<li class="row' + (item.duplicate ? ' is-dup' : '') + '" data-id="' + item.id + '">' +
+          '<span class="row__seq">' + seq + '</span>' +
+          '<span class="row__main">' +
+            '<span class="row__code">' + escapeHTML(item.code) + '</span>' +
+            '<span class="row__meta">' + metaBits.join(' · ') + '</span>' +
+          '</span>' +
+          '<button type="button" class="row__del" data-id="' + item.id + '" aria-label="Remover código ' + escapeHTML(item.code) + '">✕</button>' +
+        '</li>';
+    }).join('');
+  }
+
+  function csvEscape(value){
+    var v = String(value == null ? '' : value);
+    if (/[;"\r\n]/.test(v)) return '"' + v.replace(/"/g, '""') + '"';
+    return v;
+  }
+
+  function exportCSV(){
+    if (!state.items.length) {
+      setStatus('Nada para exportar ainda. Escaneie ao menos um código.', 'warn');
+      return;
+    }
+    var rows = [['Nº','Codigo_Remessa','Data_Hora','Duplicado','Origem']];
+    var chronological = state.items.slice().reverse();
+    chronological.forEach(function(item, idx){
+      rows.push([
+        String(idx + 1),
+        item.code,
+        formatTime(item.time),
+        item.duplicate ? 'Sim' : 'Nao',
+        item.source === 'manual' ? 'Manual' : 'Camera'
+      ]);
+    });
+    var csvBody = rows.map(function(r){ return r.map(csvEscape).join(';'); }).join('\r\n');
+    var csvContent = '\uFEFF' + csvBody;
+    var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var now = new Date();
+    var stamp = now.getFullYear() + '-' + pad(now.getMonth()+1) + '-' + pad(now.getDate()) + '_' + pad(now.getHours()) + pad(now.getMinutes());
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'remessas_' + stamp + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+    setStatus('CSV com ' + state.items.length + ' código(s) gerado com sucesso.', 'active');
+  }
+
+  function clearAll(){
+    if (!state.items.length) return;
+    var ok = window.confirm('Tem certeza que deseja limpar todos os códigos coletados? Essa ação não pode ser desfeita.');
+    if (!ok) return;
+    state.items = [];
+    renderList();
+    setStatus('Lista limpa.', 'neutral');
+  }
+
+  els.btnStart.addEventListener('click', startScanning);
+  els.btnStop.addEventListener('click', function(){ stopScanning(); });
+  els.manualForm.addEventListener('submit', function(e){
+    e.preventDefault();
+    var val = els.manualInput.value.trim();
+    if (!val) return;
+    addItem(val, 'manual');
+    els.manualInput.value = '';
+    els.manualInput.focus();
+  });
+  els.list.addEventListener('click', function(e){
+    var btn = e.target.closest('.row__del');
+    if (btn) removeItem(btn.getAttribute('data-id'));
+  });
+  els.btnClear.addEventListener('click', clearAll);
+  els.btnExport.addEventListener('click', exportCSV);
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden && state.scanning) stopScanning({silent:true});
+  });
+  window.addEventListener('beforeunload', function(){ stopScanning({silent:true}); });
+
+  renderList();
+  if (!('BarcodeDetector' in window)) {
+    setStatus('Este navegador não tem leitura automática de código de barras. Use "Digitar código manualmente" abaixo, ou abra pelo Google Chrome no Android.', 'warn');
+  } else {
+    setStatus('Toque em "Iniciar leitura" para começar.', 'neutral');
+  }
+})();
+</script>
+</body>
+</html>
